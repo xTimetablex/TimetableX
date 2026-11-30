@@ -36,7 +36,7 @@ inlined into the bundle, so changing them needs a new release.
 
 | Variable | Purpose |
 |---|---|
-| `TIMETABLEX_AUTH_SECRET` (secret) | Key for the encrypted session cookie. Without it the app falls back to a public dev key. Changing it logs every user out once |
+| `TIMETABLEX_AUTH_SECRET` (secret) | Key for the encrypted session cookie. **Required:** without it the server logs an error and exits at startup. Changing it logs every user out once |
 
 **Image pull access:** the GHCR package is private, so Openship needs a **Container registry**
 credential for `ghcr.io` (Settings → Credentials), using a GitHub token with `read:packages`.

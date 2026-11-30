@@ -17,13 +17,26 @@ export const authCookieOptions = {
   maxAge: COOKIE_MAX_AGE_SECONDS,
 };
 
-function getSecret(): string {
+export const MISSING_AUTH_SECRET_MESSAGE =
+  'TIMETABLEX_AUTH_SECRET is not set. It encrypts the session cookie, so the app cannot run without it. ' +
+  'Set it in .env.local (dev) or the Openship project env (production), e.g. to the output of `openssl rand -hex 32`.';
+
+/** The session key secret, or null when none of the env vars is set. */
+export function readAuthSecret(): string | null {
   return (
     process.env.TIMETABLEX_AUTH_SECRET ||
     process.env.AUTH_SECRET ||
     process.env.NEXTAUTH_SECRET ||
-    'timetablex-development-secret-change-me'
+    null
   );
+}
+
+function getSecret(): string {
+  const secret = readAuthSecret();
+  // instrumentation.ts already stops the server at startup without a secret;
+  // this guards any code path that runs outside it (tests, scripts).
+  if (!secret) throw new Error(MISSING_AUTH_SECRET_MESSAGE);
+  return secret;
 }
 
 function getKey(): Buffer {
