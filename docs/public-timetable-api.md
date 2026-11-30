@@ -258,6 +258,26 @@ empty) plus the change flags `subjectChanged`, `teacherChanged`, `roomChanged` a
 |-------|---------|------|
 | `start`, `end` | `"07:45"`, `"08:30"` | `<Beginn>`/`<Ende>` of the lesson, or the class's `<KlStunden>` |
 | `lessonId` | `"244"` | `<Nr>` (Indiware lesson number, identifies a course) |
+## Caching (ETag)
+
+Every successful response carries an `ETag` header (and `Cache-Control: private, no-cache`).
+Send the tag back in `If-None-Match` on the next request: if the plan for that
+selection hasn't changed, the API answers **`304 Not Modified`** with an empty body
+instead of the whole plan again. Useful for apps that poll every few minutes.
+
+```bash
+# First request: remember the ETag
+curl -s -D - -o /dev/null -u 'sample.x:x' 'https://your-app/api/public/timetable?class=9/2' | grep -i etag
+# ETag: W/"q3Jm…"
+
+# Later: 304 as long as nothing changed
+curl -s -o /dev/null -w '%{http_code}\n' -u 'sample.x:x' \
+  -H 'If-None-Match: W/"q3Jm…"' 'https://your-app/api/public/timetable?class=9/2'
+# 304
+```
+
+The tag only depends on the response itself, so it also changes when a filter, the
+view or the date changes. Errors never carry an ETag.
 
 ---
 

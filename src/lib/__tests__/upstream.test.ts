@@ -135,11 +135,55 @@ describe('fetchStundenplan', () => {
   });
 
   it('fails on server errors instead of showing an empty day', async () => {
-    stubFetch(() => new Response('', { status: 503 }));
+    const fetchMock = stubFetch(() => new Response('', { status: 503 }));
 
     const result = fetchStundenplan('12345678', 'user', 'pass', '20261112');
     await expect(result).rejects.toBeInstanceOf(TimetableUnavailableError);
     await expect(result).rejects.toThrow('HTTP 503');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a single server error once', async () => {
+    let call = 0;
+    const fetchMock = stubFetch(() =>
+      ++call === 1 ? new Response('', { status: 500 }) : new Response(XML, { status: 200 })
+    );
+
+    const day = await fetchStundenplan('12345678', 'user', 'pass', '20261112');
+
+    expect(day.entries).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a dropped connection once', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(new Response(XML, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const day = await fetchStundenplan('12345678', 'user', 'pass', '20261112');
+
+    expect(day.entries).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a timeout', async () => {
+    const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    const fetchMock = vi.fn().mockRejectedValue(timeout);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchStundenplan('12345678', 'user', 'pass', '20261112')).rejects.toBeInstanceOf(
+      TimetableUnavailableError
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry client errors', async () => {
+    const fetchMock = stubFetch(() => new Response('', { status: 403 }));
+
+    await expect(fetchStundenplan('12345678', 'user', 'pass', '20261112')).rejects.toThrow('HTTP 403');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('reports wrong credentials', async () => {
@@ -150,10 +194,12 @@ describe('fetchStundenplan', () => {
   });
 
   it('reports network failures as unreachable', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', fetchMock);
     await expect(fetchStundenplan('12345678', 'user', 'pass', '20261112')).rejects.toBeInstanceOf(
       TimetableUnavailableError
     );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('shares one upstream request between concurrent and repeated calls', async () => {
@@ -184,7 +230,8 @@ describe('fetchStundenplan', () => {
     await expect(fetchStundenplan('12345678', 'user', 'pass', '20261112')).rejects.toThrow();
     status = 200;
     await expect(fetchStundenplan('12345678', 'user', 'pass', '20261112')).resolves.toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Two attempts for the failed load, one for the next request.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('never calls stundenplan24 for the demo school', async () => {

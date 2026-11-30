@@ -73,3 +73,45 @@ describe('GET /api/public/timetable', () => {
     expect(response.status).toBe(400);
   });
 });
+
+describe('GET /api/public/timetable caching', () => {
+  it('sends an ETag and answers a matching If-None-Match with 304', async () => {
+    const first = await GET(request('?class=9/2'));
+    const etag = first.headers.get('ETag');
+    expect(etag).toMatch(/^W\/".+"$/);
+    expect(first.headers.get('Cache-Control')).toBe('private, no-cache');
+
+    const again = new Request('https://example.test/api/public/timetable?class=9/2', {
+      headers: { authorization: basicAuthHeader('sample.x:x'), 'if-none-match': etag! },
+    });
+    const second = await GET(again);
+    expect(second.status).toBe(304);
+    expect(second.headers.get('ETag')).toBe(etag);
+    expect(await second.text()).toBe('');
+  });
+
+  it('matches tags in a list, strong or weak, and *', async () => {
+    const etag = (await GET(request('?class=9/2&view=week'))).headers.get('ETag')!;
+    const ask = (ifNoneMatch: string) =>
+      GET(new Request('https://example.test/api/public/timetable?class=9/2&view=week', {
+        headers: { authorization: basicAuthHeader('sample.x:x'), 'if-none-match': ifNoneMatch },
+      }));
+
+    expect((await ask(`"other", ${etag}`)).status).toBe(304);
+    expect((await ask(etag.replace(/^W\//, ''))).status).toBe(304);
+    expect((await ask('*')).status).toBe(304);
+    expect((await ask('"other"')).status).toBe(200);
+  });
+
+  it('uses a different ETag for a different selection', async () => {
+    const a = (await GET(request('?class=9/2'))).headers.get('ETag');
+    const b = (await GET(request('?room=313'))).headers.get('ETag');
+    expect(a).not.toBe(b);
+  });
+
+  it('does not send an ETag with errors', async () => {
+    const response = await GET(request('?class=9/2&room=313'));
+    expect(response.status).toBe(400);
+    expect(response.headers.get('ETag')).toBeNull();
+  });
+});

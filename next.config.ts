@@ -4,7 +4,7 @@ import { POSTHOG_PROXY_PATH } from './src/lib/analytics';
 
 const baseConfig: NextConfig = {
   output: 'standalone',
-  allowedDevOrigins: ['192.168.2.62', '192.168.0.114'],
+  allowedDevOrigins: ['192.168.2.62', '192.168.0.114', '192.168.2.104'],
 
   // Same-origin reverse proxy to PostHog EU, so analytics need no extra
   // (sub)domain and aren't dropped by blockers. The static/array rules must

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
@@ -16,6 +17,33 @@ const QuerySchema = z.object({
 });
 
 type Filter = { mode: FilterMode; value: string };
+
+/** Private data behind Basic Auth: clients may keep it, but must revalidate it every time. */
+const CACHE_CONTROL = 'private, no-cache';
+
+function etagFor(body: unknown): string {
+  return `W/"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;
+}
+
+/** If-None-Match may list several tags (and weak/strong variants), or be `*`. */
+function matchesEtag(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  const bare = (tag: string) => tag.trim().replace(/^W\//, '');
+  return header.split(',').some(tag => tag.trim() === '*' || bare(tag) === bare(etag));
+}
+
+/**
+ * JSON with an ETag. A client that sends the same tag back in `If-None-Match`
+ * gets an empty `304 Not Modified` instead of the whole plan again.
+ */
+function jsonWithEtag(request: Request, body: unknown) {
+  const etag = etagFor(body);
+  const headers = { ETag: etag, 'Cache-Control': CACHE_CONTROL, Vary: 'Authorization' };
+  if (matchesEtag(request.headers.get('if-none-match'), etag)) {
+    return new NextResponse(null, { status: 304, headers });
+  }
+  return NextResponse.json(body, { headers });
+}
 
 function shapeDay(day: TimetableData, filter: Filter | null) {
   const entries = filter
@@ -85,14 +113,14 @@ export async function GET(request: Request) {
   try {
     if (view === 'week') {
       const weekData = await fetchWeekStundenplan(school, user, pass, dateStr);
-      return NextResponse.json({
+      return jsonWithEtag(request, {
         ...filterField,
         days: weekData.days.map(day => shapeDay(day, filter)),
       });
     }
 
     const dayData = await fetchStundenplan(school, user, pass, dateStr);
-    return NextResponse.json({
+    return jsonWithEtag(request, {
       ...filterField,
       ...shapeDay(dayData, filter),
     });

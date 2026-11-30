@@ -62,6 +62,24 @@ describe('POST /api/auth', () => {
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
+  it('answers 400 to a body that is not JSON', async () => {
+    // TIMETABLEX-4: a form post ("------WebKitFormBoundary…") made request.json() throw.
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await POST(
+      new Request('https://example.test/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'multipart/form-data; boundary=----x' },
+        body: '------x\r\nContent-Disposition: form-data; name="school"\r\n\r\n123\r\n------x--\r\n',
+      })
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('trims the school number and user name', async () => {
     const response = await login({ school: ' demo ', user: ' alice ', pass: 'x' });
     expect(await response.json()).toEqual({ identity: { school: 'demo', user: 'alice' } });
@@ -93,6 +111,18 @@ describe('POST /api/stundenplan', () => {
 
   it('rejects malformed dates', async () => {
     expect((await postStundenplan(request({ date: '2026-11-12' }))).status).toBe(400);
+  });
+
+  it('answers 400 to a body that is not JSON', async () => {
+    const response = await postStundenplan(
+      new Request('https://example.test/api/stundenplan', {
+        method: 'POST',
+        headers: { cookie: `${AUTH_COOKIE_NAME}=${session}` },
+        body: '-not json',
+      })
+    );
+
+    expect(response.status).toBe(400);
   });
 
   it('maps upstream auth failures to 401', async () => {
