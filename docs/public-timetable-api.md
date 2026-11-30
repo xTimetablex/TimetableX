@@ -233,6 +233,31 @@ Omitting all three returns all entries for the day/week.
 
 ---
 
+## Response fields
+
+A day looks like this (the week view returns `{ "days": [ … ] }` with five of them):
+
+```json
+{
+  "class": "9/2",
+  "date": "Montag, 30. März 2026 (Aktualisiert: 30.03.2026, 07:12)",
+  "dateStr": "20260330",
+  "updatedAt": "30.03.2026, 07:12",
+  "entries": [
+    { "class": "9/2", "hour": "4", "subject": "CH", "teacher": "HIN", "room": "328", "info": "---" }
+  ],
+  "dayNotes": ["…"]
+}
+```
+
+Each entry has `class`, `hour`, `subject`, `teacher`, `room` and `info` (`"---"` when
+empty) plus the change flags `subjectChanged`, `teacherChanged`, `roomChanged` and
+`hourChanged`. Only when the school's XML contains them, entries also carry:
+
+| Field | Example | From |
+|-------|---------|------|
+| `start`, `end` | `"07:45"`, `"08:30"` | `<Beginn>`/`<Ende>` of the lesson, or the class's `<KlStunden>` |
+| `lessonId` | `"244"` | `<Nr>` (Indiware lesson number, identifies a course) |
 ## Caching (ETag)
 
 Every successful response carries an `ETag` header (and `Cache-Control: private, no-cache`).

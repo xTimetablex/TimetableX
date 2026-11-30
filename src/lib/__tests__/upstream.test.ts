@@ -55,6 +55,71 @@ describe('fetchStundenplan', () => {
     expect(day.availableTeachers).toEqual(['MEY']);
   });
 
+  it('adds no times or lesson numbers when the XML has none', async () => {
+    stubFetch(() => new Response(XML, { status: 200 }));
+
+    const day = await fetchStundenplan('12345678', 'user', 'pass', '20261112');
+
+    expect(Object.keys(day.entries[0])).not.toContain('start');
+    expect(Object.keys(day.entries[0])).not.toContain('end');
+    expect(Object.keys(day.entries[0])).not.toContain('lessonId');
+  });
+
+  it('reads lesson times and the lesson number when the XML has them', async () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<WplanVp>
+  <Kopf><DatumPlan>Donnerstag, 12. November 2026</DatumPlan></Kopf>
+  <Klassen>
+    <Kl>
+      <Kurz>10/2</Kurz>
+      <Pl>
+        <Std><St>1</St><Beginn>7:30</Beginn><Ende>08:15</Ende><Fa>MA</Fa><Le>KNO</Le><Ra>313</Ra><Nr>244</Nr><If/></Std>
+        <Std><St>2</St><Beginn>25:00</Beginn><Ende>09:05</Ende><Fa>DE</Fa><Le>AUE</Le><Ra>311</Ra><Nr/><If/></Std>
+      </Pl>
+    </Kl>
+  </Klassen>
+</WplanVp>`;
+    stubFetch(() => new Response(xml, { status: 200 }));
+
+    const day = await fetchStundenplan('12345678', 'user', 'pass', '20261112');
+
+    expect(day.entries[0]).toMatchObject({ hour: '1', start: '07:30', end: '08:15', lessonId: '244' });
+    // invalid time and empty number are left out
+    expect(day.entries[1]).not.toHaveProperty('start');
+    expect(day.entries[1]).not.toHaveProperty('lessonId');
+  });
+
+  it('understands the mobile plan (VpMobil) and its period times', async () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<VpMobil>
+  <Kopf><zeitstempel>11.12.2026, 08:41</zeitstempel><DatumPlan>Freitag, 11. Dezember 2026</DatumPlan></Kopf>
+  <Klassen>
+    <Kl>
+      <Kurz>10/2</Kurz>
+      <KlStunden>
+        <KlSt ZeitVon="07:45" ZeitBis="08:30">1</KlSt>
+        <KlSt ZeitVon="08:30" ZeitBis="09:15">2</KlSt>
+      </KlStunden>
+      <Pl>
+        <Std><St>1</St><Fa>SPO</Fa><Le>BAU</Le><Ra>TH1</Ra><Nr>101</Nr><If/></Std>
+        <Std><St>2</St><Fa FaAe="FaGeaendert">---</Fa><Le>---</Le><Ra>---</Ra><If>Englisch entfällt</If></Std>
+      </Pl>
+    </Kl>
+  </Klassen>
+  <ZusatzInfo><ZiZeile>Elternsprechtag</ZiZeile></ZusatzInfo>
+</VpMobil>`;
+    stubFetch(() => new Response(xml, { status: 200 }));
+
+    const day = await fetchStundenplan('12345678', 'user', 'pass', '20261211');
+
+    expect(day.date).toBe('Freitag, 11. Dezember 2026');
+    expect(day.updatedAt).toBe('11.12.2026, 08:41');
+    expect(day.dayNotes).toEqual(['Elternsprechtag']);
+    expect(day.availableClasses).toEqual(['10/2']);
+    expect(day.entries[0]).toMatchObject({ subject: 'SPO', start: '07:45', end: '08:30', lessonId: '101' });
+    expect(day.entries[1]).toMatchObject({ subject: '---', subjectChanged: true, start: '08:30', end: '09:15' });
+  });
+
   it('treats 404 as "no plan published"', async () => {
     stubFetch(() => new Response('', { status: 404 }));
 
