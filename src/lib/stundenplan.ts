@@ -58,6 +58,31 @@ function cleanValue(val: any): string {
   return actualVal.trim();
 }
 
+/** "7:30" or "07:30" → "07:30"; anything else → undefined. */
+function cleanTime(val: any): string | undefined {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(cleanValue(val));
+  if (!m) return undefined;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return undefined;
+  return `${String(h).padStart(2, '0')}:${m[2]}`;
+}
+
+/**
+ * Period times of a class from `<KlStunden><KlSt ZeitVon="07:45" ZeitBis="08:30">1</KlSt>…`,
+ * keyed by period number. The mobile plan (`mobdaten/PlanKl…`) has them; empty when missing.
+ */
+function periodTimes(kl: any): Map<string, { start: string; end: string }> {
+  const periods = new Map<string, { start: string; end: string }>();
+  for (const st of kl.KlStunden?.[0]?.KlSt || []) {
+    const hour = cleanValue(st);
+    const start = cleanTime(st?.$?.ZeitVon);
+    const end = cleanTime(st?.$?.ZeitBis);
+    if (hour !== FALLBACK_VALUE && start && end) periods.set(hour, { start, end });
+  }
+  return periods;
+}
+
 /**
  * Checks if a value object from xml2js has an "Ae" (Aenderung/Change) attribute.
  * E.g. std.Ra[0].$.RaAe === 'RaGeaendert'
@@ -179,14 +204,17 @@ async function fetchDayFromUpstream(
 
   const xml = await response.text();
   const result = await parseStringPromise(xml);
+  // The web plan (wplan/wdatenk/WPlanKl_…) has the root <WplanVp>, the mobile
+  // plan (mobil/mobdaten/PlanKl…) <VpMobil>. The elements below are the same.
+  const root = result.WplanVp ?? result.VpMobil;
 
-  const kopf = result.WplanVp?.Kopf?.[0] || {};
+  const kopf = root?.Kopf?.[0] || {};
   const datum = cleanValue(kopf.DatumPlan?.[0]);
   const zeitstempel = cleanValue(kopf.zeitstempel?.[0]);
 
   // Notes from ZusatzInfo and FreieTexte, without blanks and duplicates.
-  const zusatzInfoLines = result.WplanVp?.ZusatzInfo?.[0]?.ZiZeile || [];
-  const freieTexte = result.WplanVp?.FreieTexte?.[0]?.Ft || [];
+  const zusatzInfoLines = root?.ZusatzInfo?.[0]?.ZiZeile || [];
+  const freieTexte = root?.FreieTexte?.[0]?.Ft || [];
   const noteSet = new Set<string>([...zusatzInfoLines, ...freieTexte].map(line => cleanValue(line)));
   noteSet.delete(FALLBACK_VALUE);
   const dayNotes = [...noteSet];
@@ -196,18 +224,24 @@ async function fetchDayFromUpstream(
   const roomSet = new Set<string>();
   const teacherSet = new Set<string>();
 
-  const klassen = result.WplanVp?.Klassen?.[0]?.Kl || [];
+  const klassen = root?.Klassen?.[0]?.Kl || [];
 
   for (const kl of klassen) {
     const className = cleanValue(kl.Kurz?.[0]);
     if (className !== FALLBACK_VALUE) classSet.add(className);
 
     const stunden = kl.Pl?.[0]?.Std || [];
+    const periods = periodTimes(kl);
 
     for (const std of stunden) {
+      const hour = cleanValue(std.St?.[0]);
+      // Times and lesson number only exist in some plans: add them only when present
+      const start = cleanTime(std.Beginn?.[0]) ?? periods.get(hour)?.start;
+      const end = cleanTime(std.Ende?.[0]) ?? periods.get(hour)?.end;
+      const lessonId = cleanValue(std.Nr?.[0]);
       const entry: TimetableEntry = {
         class: className,
-        hour: cleanValue(std.St?.[0]),
+        hour,
         subject: cleanValue(std.Fa?.[0]),
         teacher: cleanValue(std.Le?.[0]),
         room: cleanValue(std.Ra?.[0]),
@@ -217,6 +251,8 @@ async function fetchDayFromUpstream(
         subjectChanged: hasChangeFlag(std.Fa?.[0], 'FaAe'),
         teacherChanged: hasChangeFlag(std.Le?.[0], 'LeAe'),
         roomChanged: hasChangeFlag(std.Ra?.[0], 'RaAe'),
+        ...(start && end ? { start, end } : {}),
+        ...(lessonId !== FALLBACK_VALUE ? { lessonId } : {}),
       };
 
       entries.push(entry);

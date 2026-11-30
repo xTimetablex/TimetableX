@@ -12,6 +12,12 @@ export interface TimetableEntry {
   teacherChanged?: boolean;
   subjectChanged?: boolean;
   hourChanged?: boolean;
+  /** Start time (`HH:MM`), only when the XML has it (`<Beginn>` or the class's `<KlStunden>`). */
+  start?: string;
+  /** End time (`HH:MM`), only when the XML has it (`<Ende>` or the class's `<KlStunden>`). */
+  end?: string;
+  /** Indiware lesson number (`<Nr>`): identifies a course, e.g. in the upper grades. Only when present. */
+  lessonId?: string;
 }
 
 export interface TimetableData {
