@@ -16,6 +16,9 @@ const FALLBACK_VALUE = '---';
 /** Upstream requests that hang longer than this count as "unreachable". */
 const UPSTREAM_TIMEOUT_MS = 10_000;
 
+/** Pause before the one retry of a 5xx answer or a dropped connection. */
+const UPSTREAM_RETRY_DELAY_MS = 300;
+
 /** stundenplan24 rejected the credentials (HTTP 401). */
 export class TimetableAuthError extends Error {
   constructor() {
@@ -141,6 +144,42 @@ function emptyDay(dateStr: string): TimetableData {
   };
 }
 
+function isTimeoutError(error: unknown): boolean {
+  return (error as { name?: unknown } | null)?.name === 'TimeoutError';
+}
+
+/**
+ * GETs an upstream XML file. stundenplan24 occasionally answers a single
+ * request with a 5xx or drops the connection, so those get one retry before
+ * we give up. A timeout is not retried: it has already cost 10 seconds.
+ */
+async function fetchUpstream(url: string, authorization: string): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const isLastAttempt = attempt >= 2;
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: { 'Authorization': authorization },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+    } catch (error) {
+      if (isLastAttempt || isTimeoutError(error)) {
+        throw new TimetableUnavailableError('Verbindung zum Server fehlgeschlagen.', { cause: error });
+      }
+      await new Promise(resolve => setTimeout(resolve, UPSTREAM_RETRY_DELAY_MS));
+      continue;
+    }
+
+    if (response.status < 500 || isLastAttempt) return response;
+
+    // Free the connection before retrying.
+    await response.body?.cancel().catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, UPSTREAM_RETRY_DELAY_MS));
+  }
+}
+
 async function fetchDayFromUpstream(
   school: string,
   user: string,
@@ -150,16 +189,7 @@ async function fetchDayFromUpstream(
   const url = `https://www.stundenplan24.de/${school}/wplan/wdatenk/WPlanKl_${dateStr}.xml`;
   const credentials = Buffer.from(`${user}:${pass}`).toString('base64');
 
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      headers: { 'Authorization': `Basic ${credentials}` },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-  } catch (error) {
-    throw new TimetableUnavailableError('Verbindung zum Server fehlgeschlagen.', { cause: error });
-  }
+  const response = await fetchUpstream(url, `Basic ${credentials}`);
 
   if (response.status === 401) {
     throw new TimetableAuthError();
