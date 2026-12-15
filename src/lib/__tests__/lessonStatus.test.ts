@@ -39,6 +39,13 @@ describe('isCancelledEntry', () => {
     expect(isCancelledEntry(lesson({ subject: '---', subjectChanged: true, info: 'GEO RET verlegt nach St.6' }))).toBe(true);
   });
 
+  it('keeps a lesson cancelled when the info names its own teacher', () => {
+    expect(isCancelledEntry(lesson({ subject: 'GEO', teacher: 'RET', info: 'RET fällt aus' }))).toBe(true);
+    // course and subject names can differ: GEO1 vs. GEO
+    expect(isCancelledEntry(lesson({ subject: 'GEO1', teacher: 'RET', info: 'GEO RET fällt aus' }))).toBe(true);
+    expect(isCancelledEntry(lesson({ subject: 'GEO', teacher: 'RET', info: 'GEO1 RET fällt aus' }))).toBe(true);
+  });
+
   it('does not flag regular lessons or substitutions', () => {
     expect(isCancelledEntry(lesson())).toBe(false);
     expect(isCancelledEntry(lesson({ info: 'Vertretung für Hr. Müller' }))).toBe(false);

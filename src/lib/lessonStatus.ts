@@ -21,13 +21,15 @@ const CANCELLED_KEYWORDS = [
  * one takes place. Only all-caps codes count, so "Mathe entfällt" or
  * "Unterricht fällt aus" still cancel the lesson itself.
  */
-function namesOtherLesson(clause: string, keywordIndex: number, subject: string): boolean {
+function namesOtherLesson(clause: string, keywordIndex: number, entry: TimetableEntry): boolean {
   const words = clause.slice(0, keywordIndex).trim().split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > 2) return false;
   const [code, teacher] = words;
   if (!/^[A-ZÄÖÜ][A-ZÄÖÜ0-9]{1,5}$/.test(code)) return false;
   if (teacher !== undefined && !/^[A-ZÄÖÜ]{2,5}$/.test(teacher)) return false;
-  return code.toLowerCase() !== subject.toLowerCase();
+  // Names this lesson's own teacher ("RET fällt aus", "GEO RET" on GEO1): not another lesson.
+  if (words.includes(entry.teacher)) return false;
+  return code.toLowerCase() !== entry.subject.toLowerCase();
 }
 
 export function isCancelledEntry(entry: TimetableEntry): boolean {
@@ -40,7 +42,7 @@ export function isCancelledEntry(entry: TimetableEntry): boolean {
     const lower = part.toLowerCase();
     return CANCELLED_KEYWORDS.some(keyword => {
       const i = lower.indexOf(keyword);
-      return i >= 0 && !(hasSubject && namesOtherLesson(part, i, entry.subject));
+      return i >= 0 && !(hasSubject && namesOtherLesson(part, i, entry));
     });
   });
 }
