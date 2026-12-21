@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 
 # ---- deps ----
-FROM node:24-alpine AS deps
+FROM node:24.24.0-alpine3.24 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
 # ---- builder ----
-FROM node:24-alpine AS builder
+FROM node:24.24.0-alpine3.24 AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -30,7 +30,7 @@ RUN --mount=type=secret,id=sentry_auth_token \
     npm run build
 
 # ---- runner ----
-FROM node:24-alpine AS runner
+FROM node:24.24.0-alpine3.24 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
