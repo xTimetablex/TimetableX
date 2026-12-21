@@ -11,7 +11,7 @@ describe('project audit regressions', () => {
     const pkg = JSON.parse(read('package.json'));
 
     expect(pkg.scripts.lint).toBe('tsc --noEmit');
-    expect(pkg.dependencies.next).toBe('^16.4.6');
+    expect(pkg.dependencies.next).toBe('^16.5.3');
     expect(pkg.overrides.postcss).toBe('^8.5.32');
   });
 
